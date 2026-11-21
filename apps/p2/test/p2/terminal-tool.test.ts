@@ -86,8 +86,8 @@ test(
 		const view = await holdIn(owner, Terminals, { session: session.id, view: randomUUID() }, "owner");
 		const bytes = await byteChannel(
 			fixture.server.port,
-			(await view.channel({}, BACKGROUND_CONTEXT)).token,
 			fixture.owner.cookie,
+			(await view.channel({}, BACKGROUND_CONTEXT)).token,
 		);
 		t.after(() => bytes.socket.terminate());
 		await view.list({}, BACKGROUND_CONTEXT);
@@ -241,10 +241,13 @@ test(
 
 		await t.test("archiving the session closes its terminals", async () => {
 			await sessions.archive({ id: session.id }, BACKGROUND_CONTEXT);
-			// Archive commits the row first; its lifecycle job closes the terminals afterward.
-			await poll(() => listed().length === 0);
 			const service = (await fixture.server.host.registry(TerminalServices, BACKGROUND_CONTEXT)).value!.service;
-			assert.deepEqual(await service.call({ op: "list", sessionId: session.id }), { kind: "list", windows: [] });
+			// The archive's job closes them after `archive` answers (`ArchiveJob` runs the `SessionArchived` hooks).
+			await poll(async () => {
+				const listing = await service.call({ op: "list", sessionId: session.id });
+				return listing.kind === "list" && listing.windows.length === 0;
+			});
+			await poll(() => listed().length === 0);
 		});
 
 		await t.test("without code mode, tool_search loads the tool for the model", async () => {
@@ -267,7 +270,8 @@ test(
 	},
 );
 
-async function byteChannel(port: number, token: string, cookie: string) {
+/** The owner's byte channel: the grant admits it together with the owner's credentials (`cookie`). */
+async function byteChannel(port: number, cookie: string, token: string) {
 	const socket = new WebSocket(`ws://127.0.0.1:${port}/terminal?${new URLSearchParams({ token })}`, {
 		headers: { Cookie: cookie },
 	});

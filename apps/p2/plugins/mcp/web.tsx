@@ -1,5 +1,5 @@
 // The MCP sheet (owners): the running servers with their status, errors and tools, restart, and signing in and out of
-// HTTP servers that use OAuth. Sign in opens `/mcp/sign-in/<server>` in a new tab (it finds out where the browser runs);
+// HTTP servers that use OAuth (signing in again is signing out, then in, as in pi). Sign in opens `/mcp/sign-in/<server>` in a new tab (it finds out where the browser runs);
 // while a sign-in waits, the final redirect URL can be pasted here, for a browser that cannot reach where it returns.
 
 import { BACKGROUND_CONTEXT, contribute, defineFacet, type HeldIn, locationText } from "@p2/app/v1";
@@ -7,9 +7,8 @@ import {
 	ChevronIcon,
 	closeLayers,
 	errorText,
-	openLayer,
+	SettingsSections,
 	Sheet,
-	Slots,
 	useComposerState,
 	useObject,
 	useOptimisticCall,
@@ -117,8 +116,10 @@ function ServerEntry({
 	signIn: SignIn | undefined;
 }) {
 	const oauth = instances.some((instance) => instance.auth === "oauth");
-	const needsSignIn = instances.some((instance) => instance.status === "sign-in");
-	const connected = instances.some((instance) => instance.status === "connected");
+	const mayNeedSignIn = instances.some((instance) => instance.status === "sign-in" || instance.status === "failed");
+	// Signing in again (another account, a grant the server refuses) is signing out, then in, as in pi: any instance
+	// not waiting for a sign-in may hold credentials (a failed or reconnecting one too), so it offers the sign-out.
+	const mayHoldCredentials = instances.some((instance) => instance.status !== "sign-in");
 	return (
 		<div className="stack mcp-server">
 			<strong>{server}</strong>
@@ -156,13 +157,13 @@ function ServerEntry({
 			)}
 			{oauth && (
 				<div className="inline-form">
-					{needsSignIn || signIn !== undefined ? (
+					{mayNeedSignIn || signIn !== undefined ? (
 						<a className="login-continue" href={signInLink(server)} target="_blank" rel="noreferrer">
 							{signIn?.status === "waiting" ? "Sign in again" : "Sign in"}
 							<ChevronIcon />
 						</a>
 					) : null}
-					{connected && (
+					{mayHoldCredentials && (
 						<button type="button" className="text-action danger" onClick={() => actions.signOut(server)}>
 							Sign out
 						</button>
@@ -219,28 +220,15 @@ function PendingSignIn({ view, signIn, onCancel }: { view: OwnerView; signIn: Si
 	);
 }
 
-/** The sidebar footer's MCP button: any authenticated owner. */
-function McpButton() {
+/** The MCP sheet while it is open (any authenticated owner): a page of Settings. */
+function McpSheetSlot() {
 	const owner = useOwner();
 	const open = useSheet("mcp") !== undefined;
-	if (!owner) return null;
-	return (
-		<>
-			<button
-				type="button"
-				className="foot-button"
-				onClick={() => openLayer({ kind: "sheet", name: "mcp" }, { fromDrawer: true })}
-				title="MCP servers"
-			>
-				MCP
-			</button>
-			{open && <McpSheet onClose={closeLayers} />}
-		</>
-	);
+	return owner && open ? <McpSheet onClose={closeLayers} /> : null;
 }
 
 export default defineFacet((host) => {
 	contribute(host, "p2.web-mcp", (self) => {
-		self.contribute(Slots, { "sidebar-foot:mcp": McpButton });
+		self.contribute(SettingsSections, { mcp: { label: "MCP servers", order: 20, Sheet: McpSheetSlot } });
 	});
 });

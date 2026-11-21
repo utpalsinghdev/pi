@@ -13,8 +13,8 @@ import { createP2Models } from "../../plugins/models/models.ts";
 import { StatusReport } from "../../plugins/status/contract.ts";
 import { type Facet, Session } from "../../src/runtime/chord.ts";
 import { durableContext } from "../../src/runtime/durable.ts";
-import type { HarnessParts } from "../../src/runtime/worker.ts";
-import { testHost, workerFacet } from "./helpers.ts";
+import type { HarnessParts, SessionInit } from "../../src/runtime/worker.ts";
+import { APP, testHost, workerFacet } from "./helpers.ts";
 
 /** Upload IDs resolve to files named after them, in a temporary directory that is never read (no images). */
 const fakeUpload = (id: string) => ({ id, name: `${id}.txt`, path: `${tmpdir()}/${id}.txt`, size: 1 });
@@ -28,15 +28,24 @@ export async function chatModeHost(options: { facet?: Facet; directory?: string 
 		{ models: createP2Models(true), registry: createRegistry() },
 		context,
 	);
-	await durable.root(context, { agent: { model: { provider: "faux", modelId: "faux-1" }, cwd: tmpdir() } });
+	const session: SessionInit = {
+		id: "s1",
+		cwd: directory,
+		model: { provider: "faux", modelId: "faux-1" },
+		thinkingLevel: "off",
+	};
+	await durable.root(context, { agent: { model: session.model, cwd: session.cwd } });
 	durable.resume();
 	const fixture = await testHost({
-		address: Session({ id: "s1" }),
+		address: Session({ id: session.id }),
 		kind: "worker",
 		facets: [
 			// Nothing here runs tools, so the execution environment is never used.
 			workerFacet({
 				harness: { durable, environments: {}, relocate: async () => {} } as unknown as HarnessParts,
+				worker: {
+					init: { app: APP, dataDir: directory, fake: true, telemetry: false, generation: 1, values: { session } },
+				},
 			}),
 			chatWorker,
 			options.facet ?? chatModeWorker,

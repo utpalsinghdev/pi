@@ -23,10 +23,10 @@ import { StatusReport } from "../../plugins/status/contract.ts";
 import { type Host, Session } from "../../src/runtime/chord.ts";
 import { durableContext } from "../../src/runtime/durable.ts";
 import { SHELL_ENTRY, type ShellData, shellTail } from "../../src/runtime/shell.ts";
-import { type HarnessParts, type Liveness, SessionLocation } from "../../src/runtime/worker.ts";
+import { type HarnessParts, type Liveness, type SessionInit, SessionLocation } from "../../src/runtime/worker.ts";
 import { buildTranscript } from "../../src/web/transcript.ts";
 import { wholeView } from "../fixtures/whole-view.ts";
-import { expectChord, holdIn, testHost, until, workerFacet } from "./helpers.ts";
+import { APP, expectChord, holdIn, testHost, until, workerFacet } from "./helpers.ts";
 
 const OWNER = { kind: "owner", access: "local" } as const;
 const ALICE = { kind: "guest", id: "alice", name: "Alice", home: "s1", sessions: { s1: "full" }, revision: 1 } as const;
@@ -41,13 +41,19 @@ async function shellHost() {
 		{ models: createP2Models(true), registry: createRegistry() },
 		context,
 	);
-	await durable.root(context, { agent: { model: { provider: "faux", modelId: "faux-1" }, cwd: directory } });
+	const session: SessionInit = {
+		id: where.session,
+		cwd: directory,
+		model: { provider: "faux", modelId: "faux-1" },
+		thinkingLevel: "off",
+	};
+	await durable.root(context, { agent: { model: session.model, cwd: session.cwd } });
 	durable.resume();
 	const env = new NodeExecutionEnv({ cwd: directory });
 	let calls = 0;
 	let host: Host | undefined;
 	const fixture = await testHost({
-		address: Session({ id: "s1" }),
+		address: Session({ id: session.id }),
 		kind: "worker",
 		facets: [
 			workerFacet({
@@ -61,6 +67,7 @@ async function shellHost() {
 					relocate: async () => {},
 				} as unknown as HarnessParts,
 				worker: {
+					init: { app: APP, dataDir: directory, fake: true, telemetry: false, generation: 1, values: { session } },
 					// Calls and running commands are active calls (a move or a clone waits for them).
 					liveness: {
 						add: (kind: string, delta: number) => {
